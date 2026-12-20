@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#27272a" />
+      <stop offset="100%" stop-color="#09090b" />
+    </linearGradient>
+    <linearGradient id="shield" x1="16" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#a5b4fc" />
+    </linearGradient>
+    <radialGradient id="glow" cx="32" cy="24" r="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#6366f1" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)" stroke="#ffffff" stroke-opacity="0.16" stroke-width="2" />
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#glow)" />
+  <path
+    d="M32 13L18 18.7V29.1C18 38.2 24 46.5 32 48.8C40 46.5 46 38.2 46 29.1V18.7L32 13Z"
+    fill="none"
+    stroke="url(#shield)"
+    stroke-width="3.2"
+    stroke-linejoin="round"
+  />
+  <circle cx="32" cy="28.8" r="4.1" fill="url(#shield)" />
+  <path d="M32 32.9V38.2" stroke="url(#shield)" stroke-width="3.2" stroke-linecap="round" />
+</svg>
