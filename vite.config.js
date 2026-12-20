@@ -23,5 +23,6 @@ function productionCspPlugin() {
 }
 
 export default defineConfig({
+  base: './',
   plugins: [react(), tailwindcss(), productionCspPlugin()],
 });
