@@ -83,7 +83,7 @@ export default function CredentialModal({
               {isEdit ? 'Edit Credential' : 'Add Password'}
             </h2>
             <p className="mt-0.5 text-xs text-zinc-400">
-              Encrypted with AES-256-GCM before saving locally.
+              Encrypted with AES-256-GCM before saving.
             </p>
           </div>
           <button

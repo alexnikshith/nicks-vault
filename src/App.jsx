@@ -450,26 +450,32 @@ export default function App() {
     showToast(`Encrypted & imported ${newSummaries.length} entries`);
   };
 
-  const handleVerifyReveal = async (masterPassword) => {
-    if (!reauthTarget || !vaultMeta) return;
+  const handleVerifyReauth = async (masterPassword) => {
+    if (!reauthTarget?.item || !vaultMeta) return;
 
+    const { item, action } = reauthTarget;
     const verifiedKey = await unlockWithMasterPassword(masterPassword, vaultMeta);
-    const record = await getEncryptedRecordById(reauthTarget.id);
+    const record = await getEncryptedRecordById(item.id);
     if (!record) {
       setReauthTarget(null);
       throw new Error('Credential could not be found.');
     }
 
     const decrypted = await decryptCredentialRecord(verifiedKey, record);
-    const expiresAt = Date.now() + REVEAL_DURATION_MS;
+    setReauthTarget(null);
 
+    if (action === 'edit') {
+      setCredentialModal({ mode: 'edit', initialData: decrypted });
+      return;
+    }
+
+    const expiresAt = Date.now() + REVEAL_DURATION_MS;
     setRevealedState({
       id: decrypted.id,
       password: decrypted.password,
       expiresAt,
       secondsLeft: 15,
     });
-    setReauthTarget(null);
   };
 
   const handleCopyPassword = async (summary) => {
@@ -501,24 +507,12 @@ export default function App() {
     }
   };
 
-  const handleEditClick = async (summary) => {
-    const key = cryptoKeyRef.current;
-    if (!key) {
+  const handleEditClick = (summary) => {
+    if (!cryptoKeyRef.current) {
       lockVault('manual');
       return;
     }
-
-    try {
-      const record = await getEncryptedRecordById(summary.id);
-      if (!record) {
-        showToast('Credential not found', 'error');
-        return;
-      }
-      const decrypted = await decryptCredentialRecord(key, record);
-      setCredentialModal({ mode: 'edit', initialData: decrypted });
-    } catch {
-      showToast('Unable to decrypt credential', 'error');
-    }
+    setReauthTarget({ item: summary, action: 'edit' });
   };
 
   const handleConfirmDelete = async () => {
@@ -585,7 +579,7 @@ export default function App() {
           onAddClick={() => setCredentialModal({ mode: 'add', initialData: null })}
           onImportClick={() => setShowImportModal(true)}
           onLockVault={() => lockVault('manual')}
-          onRequestReveal={(item) => setReauthTarget(item)}
+          onRequestReveal={(item) => setReauthTarget({ item, action: 'reveal' })}
           onHideReveal={clearReveal}
           onCopyPassword={handleCopyPassword}
           onEditClick={handleEditClick}
@@ -611,8 +605,9 @@ export default function App() {
 
       {reauthTarget && (
         <ReauthModal
-          websiteName={reauthTarget.websiteName}
-          onVerify={handleVerifyReveal}
+          websiteName={reauthTarget.item.websiteName}
+          action={reauthTarget.action}
+          onVerify={handleVerifyReauth}
           onClose={() => setReauthTarget(null)}
         />
       )}

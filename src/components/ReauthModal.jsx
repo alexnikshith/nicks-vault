@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, KeyRound, Loader2, X } from 'lucide-react';
 
-export default function ReauthModal({ websiteName, onVerify, onClose }) {
+export default function ReauthModal({
+  websiteName,
+  action = 'reveal',
+  onVerify,
+  onClose,
+}) {
+  const isEdit = action === 'edit';
   const [masterPassword, setMasterPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -81,7 +87,8 @@ export default function ReauthModal({ websiteName, onVerify, onClose }) {
                 Verify identity
               </h2>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Reveal password for <span className="text-zinc-200">{websiteName}</span>
+                {isEdit ? 'Edit credential for ' : 'Reveal password for '}
+                <span className="text-zinc-200">{websiteName}</span>
               </p>
             </div>
           </div>
@@ -139,7 +146,9 @@ export default function ReauthModal({ websiteName, onVerify, onClose }) {
           )}
 
           <p className="text-[11px] text-zinc-500">
-            For your security, the revealed password will hide automatically after 15 seconds.
+            {isEdit
+              ? 'Enter your Master Password to unlock editing and viewing for this credential.'
+              : 'For your security, the revealed password will hide automatically after 15 seconds.'}
           </p>
 
           <div className="flex items-center justify-end gap-2.5 pt-1">
@@ -161,7 +170,7 @@ export default function ReauthModal({ websiteName, onVerify, onClose }) {
                   <span>Verifying…</span>
                 </>
               ) : (
-                <span>Reveal Password</span>
+                <span>{isEdit ? 'Continue to Edit' : 'Reveal Password'}</span>
               )}
             </button>
           </div>
