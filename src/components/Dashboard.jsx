@@ -26,6 +26,7 @@ export default function Dashboard({
   onSearchChange,
   revealedState,
   copiedId,
+  isCloudSynced = false,
   onAddClick,
   onImportClick,
   onLockVault,
@@ -316,7 +317,11 @@ export default function Dashboard({
 
         {/* Minimal footer status */}
         <footer className="mt-12 flex items-center justify-center text-[11px] text-zinc-600">
-          <span>Encrypted locally with AES-256-GCM · Auto-locks after 5 min of inactivity</span>
+          <span>
+            {isCloudSynced
+              ? 'Zero-knowledge encrypted sync · AES-256-GCM · Auto-locks after 5 min'
+              : 'Encrypted locally with AES-256-GCM · Auto-locks after 5 min of inactivity'}
+          </span>
         </footer>
       </main>
     </div>

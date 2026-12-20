@@ -11,7 +11,7 @@ const STRENGTH_COLORS = [
   'bg-emerald-400/90',
 ];
 
-export default function AuthScreen({ isFirstVisit, onCreateVault, onUnlockVault }) {
+export default function AuthScreen({ isFirstVisit, isCloudSynced = false, onCreateVault, onUnlockVault }) {
   const [masterPassword, setMasterPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -103,7 +103,9 @@ export default function AuthScreen({ isFirstVisit, onCreateVault, onUnlockVault 
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-zinc-400">
             {isFirstVisit
-              ? 'Choose a Master Password to encrypt your credentials locally on this device.'
+              ? isCloudSynced
+                ? 'Choose a Master Password to protect your encrypted vault across devices.'
+                : 'Choose a Master Password to encrypt your credentials locally on this device.'
               : 'Enter your Master Password to decrypt your vault.'}
           </p>
         </div>
@@ -226,7 +228,9 @@ export default function AuthScreen({ isFirstVisit, onCreateVault, onUnlockVault 
 
         <div className="mt-6 flex items-center justify-center gap-1.5 border-t border-white/[0.06] pt-5 text-[11px] text-zinc-500">
           <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400/80" />
-          <span>AES-256-GCM · PBKDF2-SHA256 · Stored locally</span>
+          <span>
+            AES-256-GCM · PBKDF2-SHA256 · {isCloudSynced ? 'Encrypted sync' : 'Stored locally'}
+          </span>
         </div>
 
         {isFirstVisit && (

@@ -5,6 +5,9 @@
  * - Key derivation: PBKDF2-HMAC-SHA-256 with >= 600,000 iterations.
  * - Encryption: AES-256-GCM with a unique random 96-bit (12-byte) IV per operation.
  * - Vault salt: unique random 256-bit (32-byte) salt generated on vault creation.
+ * - Write-auth token (for zero-knowledge cloud sync): derived via a separate
+ *   random 256-bit `authSalt` so the server only ever stores SHA-256(writeToken),
+ *   never the Master Password or encryption key.
  * - Derived CryptoKey is non-extractable (extractable: false) and held in memory only.
  * - Never logs or persists the Master Password, raw key bytes, or plaintext payloads.
  */
@@ -90,6 +93,49 @@ export async function deriveEncryptionKey(masterPassword, saltBytes, iterations 
   );
 }
 
+/**
+ * Derives a domain-separated write authorization token for cloud sync APIs.
+ * Uses its own random `authSalt` and never equals the AES-256-GCM encryption key.
+ */
+export async function deriveWriteToken(masterPassword, authSaltBase64, iterations = PBKDF2_ITERATIONS) {
+  if (!authSaltBase64) return null;
+  if (typeof masterPassword !== 'string' || masterPassword.length === 0) {
+    throw new InvalidMasterPasswordError();
+  }
+  if (iterations < PBKDF2_ITERATIONS) {
+    throw new Error('Unsupported key derivation iteration count.');
+  }
+
+  const subtle = getSubtleCrypto();
+  const authSaltBytes = base64ToBytes(authSaltBase64);
+  const keyMaterial = await subtle.importKey(
+    'raw',
+    textEncoder.encode(`vaultify-auth:${masterPassword}`),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveBits']
+  );
+
+  const bits = await subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: authSaltBytes,
+      iterations,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  );
+
+  return bytesToBase64(new Uint8Array(bits));
+}
+
+export async function digestWriteToken(writeTokenBase64) {
+  const subtle = getSubtleCrypto();
+  const digestBuffer = await subtle.digest('SHA-256', base64ToBytes(writeTokenBase64));
+  return bytesToBase64(new Uint8Array(digestBuffer));
+}
+
 export async function encryptPayload(cryptoKey, payloadObject) {
   const subtle = getSubtleCrypto();
   const iv = generateRandomBytes(IV_BYTE_LENGTH);
@@ -104,7 +150,6 @@ export async function encryptPayload(cryptoKey, payloadObject) {
     plaintext
   );
 
-  // Best-effort zeroing of encoded plaintext buffer
   plaintext.fill(0);
 
   return {
@@ -138,7 +183,11 @@ export async function decryptPayload(cryptoKey, ivBase64, ciphertextBase64) {
 
 export async function createVaultMeta(masterPassword) {
   const saltBytes = generateRandomBytes(SALT_BYTE_LENGTH);
+  const authSaltBytes = generateRandomBytes(SALT_BYTE_LENGTH);
+  const authSalt = bytesToBase64(authSaltBytes);
   const key = await deriveEncryptionKey(masterPassword, saltBytes, PBKDF2_ITERATIONS);
+  const writeToken = await deriveWriteToken(masterPassword, authSalt, PBKDF2_ITERATIONS);
+  const writeTokenDigest = await digestWriteToken(writeToken);
   const now = Date.now();
   const verifier = await encryptPayload(key, {
     magic: VERIFIER_MAGIC,
@@ -147,21 +196,24 @@ export async function createVaultMeta(masterPassword) {
 
   return {
     key,
+    writeToken,
     meta: {
       id: 'vault_meta',
-      version: 1,
+      version: 2,
       algorithm: 'AES-256-GCM',
       kdf: 'PBKDF2-SHA-256',
       iterations: PBKDF2_ITERATIONS,
       salt: bytesToBase64(saltBytes),
+      authSalt,
       verifierIv: verifier.iv,
       verifierCiphertext: verifier.ciphertext,
+      writeTokenDigest,
       createdAt: now,
     },
   };
 }
 
-export async function unlockWithMasterPassword(masterPassword, meta) {
+export async function unlockWithMasterPassword(masterPassword, meta, { includeWriteToken = false } = {}) {
   if (!meta?.salt || !meta?.verifierIv || !meta?.verifierCiphertext) {
     throw new Error('Vault metadata is corrupted or missing.');
   }
@@ -175,10 +227,18 @@ export async function unlockWithMasterPassword(masterPassword, meta) {
     if (verifier?.magic !== VERIFIER_MAGIC) {
       throw new InvalidMasterPasswordError();
     }
-    return key;
   } catch {
     throw new InvalidMasterPasswordError();
   }
+
+  if (!includeWriteToken) {
+    return key;
+  }
+
+  const writeToken = meta.authSalt
+    ? await deriveWriteToken(masterPassword, meta.authSalt, iterations)
+    : null;
+  return { key, writeToken };
 }
 
 export async function encryptCredentialRecord(cryptoKey, credentialData, existingId = null) {

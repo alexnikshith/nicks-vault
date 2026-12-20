@@ -15,6 +15,12 @@ import {
   saveEncryptedCredential,
   saveVaultMeta,
 } from './storage/vaultDb.js';
+import {
+  deleteCloudCredential,
+  fetchCloudVaultState,
+  initializeCloudVault,
+  upsertCloudCredentials,
+} from './storage/vaultApi.js';
 import AuthScreen from './components/AuthScreen.jsx';
 import Dashboard from './components/Dashboard.jsx';
 import CredentialModal from './components/CredentialModal.jsx';
@@ -33,7 +39,6 @@ async function copyTextToClipboard(text) {
     return;
   }
 
-  // Fallback for restricted contexts without async clipboard API
   const textarea = document.createElement('textarea');
   textarea.value = text;
   textarea.setAttribute('readonly', '');
@@ -51,6 +56,7 @@ async function copyTextToClipboard(text) {
 export default function App() {
   const [isInitializing, setIsInitializing] = useState(true);
   const [initError, setInitError] = useState('');
+  const [storageMode, setStorageMode] = useState('local'); // 'cloud' | 'local'
   const [vaultMeta, setVaultMeta] = useState(null);
   const [isUnlocked, setIsUnlocked] = useState(false);
 
@@ -63,15 +69,18 @@ export default function App() {
   const [copiedId, setCopiedId] = useState(null);
 
   // Modal states
-  const [credentialModal, setCredentialModal] = useState(null); // { mode: 'add' | 'edit', initialData }
+  const [credentialModal, setCredentialModal] = useState(null);
   const [showImportModal, setShowImportModal] = useState(false);
-  const [reauthTarget, setReauthTarget] = useState(null); // credential summary
-  const [deleteTarget, setDeleteTarget] = useState(null); // credential summary
+  const [reauthTarget, setReauthTarget] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const [toast, setToast] = useState(null);
 
-  // In-memory encryption key (never persisted, never stored in React state)
+  // In-memory encryption key, write token, and encrypted record cache (never persisted as plaintext)
+  const storageModeRef = useRef('local');
   const cryptoKeyRef = useRef(null);
+  const writeTokenRef = useRef(null);
+  const encryptedRecordsRef = useRef(new Map());
   const toastTimerRef = useRef(null);
   const copyTimerRef = useRef(null);
   const autoLockTimerRef = useRef(null);
@@ -96,6 +105,8 @@ export default function App() {
   const lockVault = useCallback(
     (reason = 'manual') => {
       cryptoKeyRef.current = null;
+      writeTokenRef.current = null;
+      encryptedRecordsRef.current.clear();
       if (autoLockTimerRef.current) {
         clearTimeout(autoLockTimerRef.current);
         autoLockTimerRef.current = null;
@@ -123,18 +134,35 @@ export default function App() {
     [clearReveal, showToast]
   );
 
-  // Load vault metadata on startup
+  // Load vault metadata on startup (prefers zero-knowledge cloud sync API, falls back to IndexedDB)
   useEffect(() => {
     let active = true;
     (async () => {
       try {
+        const cloud = await fetchCloudVaultState();
+        if (!active) return;
+
+        if (cloud.available) {
+          storageModeRef.current = 'cloud';
+          setStorageMode('cloud');
+          if (cloud.initialized && cloud.meta) {
+            setVaultMeta(cloud.meta);
+          } else {
+            setVaultMeta(null);
+          }
+          return;
+        }
+
+        // Local IndexedDB fallback (e.g. local Vite dev or static mirror without /api/vault)
+        storageModeRef.current = 'local';
+        setStorageMode('local');
         const meta = await getVaultMeta();
         if (active) {
           setVaultMeta(meta);
         }
       } catch (err) {
         if (active) {
-          setInitError(err?.message || 'Unable to access local encrypted storage.');
+          setInitError(err?.message || 'Unable to access encrypted vault storage.');
         }
       } finally {
         if (active) {
@@ -146,6 +174,8 @@ export default function App() {
     return () => {
       active = false;
       cryptoKeyRef.current = null;
+      writeTokenRef.current = null;
+      encryptedRecordsRef.current.clear();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       if (autoLockTimerRef.current) clearTimeout(autoLockTimerRef.current);
@@ -207,21 +237,55 @@ export default function App() {
     };
   }, [revealedState?.expiresAt, clearReveal]);
 
-  const loadCredentialSummaries = useCallback(async (key) => {
-    const encryptedRecords = await getAllEncryptedCredentials();
+  const hydrateFromRecords = useCallback(async (key, encryptedRecords) => {
+    const cache = new Map();
     const summaries = [];
     for (const record of encryptedRecords) {
+      cache.set(record.id, record);
       const decrypted = await decryptCredentialRecord(key, record);
       summaries.push(toCredentialSummary(decrypted));
     }
     summaries.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    encryptedRecordsRef.current = cache;
     return summaries;
   }, []);
 
+  const getEncryptedRecordById = useCallback(async (id) => {
+    const cached = encryptedRecordsRef.current.get(id);
+    if (cached) return cached;
+    if (storageModeRef.current === 'cloud') {
+      const cloud = await fetchCloudVaultState();
+      if (cloud.available) {
+        const match = cloud.credentials.find((item) => item.id === id);
+        if (match) {
+          encryptedRecordsRef.current.set(match.id, match);
+          return match;
+        }
+      }
+    }
+    return getEncryptedCredential(id);
+  }, []);
+
   const handleCreateVault = async (masterPassword) => {
-    const { key, meta } = await createVaultMeta(masterPassword);
+    const { key, writeToken, meta } = await createVaultMeta(masterPassword);
+
+    if (storageModeRef.current === 'cloud') {
+      const result = await initializeCloudVault(meta, []);
+      const publicMeta = result?.meta || meta;
+      cryptoKeyRef.current = key;
+      writeTokenRef.current = writeToken;
+      encryptedRecordsRef.current.clear();
+      setVaultMeta(publicMeta);
+      setCredentials([]);
+      setIsUnlocked(true);
+      showToast('Synced vault created');
+      return;
+    }
+
     await saveVaultMeta(meta);
     cryptoKeyRef.current = key;
+    writeTokenRef.current = null;
+    encryptedRecordsRef.current.clear();
     setVaultMeta(meta);
     setCredentials([]);
     setIsUnlocked(true);
@@ -229,11 +293,63 @@ export default function App() {
   };
 
   const handleUnlockVault = async (masterPassword) => {
-    const key = await unlockWithMasterPassword(masterPassword, vaultMeta);
-    const summaries = await loadCredentialSummaries(key);
+    let activeMeta = vaultMeta;
+    let encryptedRecords = [];
+
+    if (storageModeRef.current === 'cloud') {
+      const cloud = await fetchCloudVaultState();
+      if (!cloud.available || !cloud.initialized || !cloud.meta) {
+        throw new Error('Unable to reach your synced vault. Please try again.');
+      }
+      activeMeta = cloud.meta;
+      encryptedRecords = cloud.credentials;
+    } else {
+      encryptedRecords = await getAllEncryptedCredentials();
+    }
+
+    const { key, writeToken } = await unlockWithMasterPassword(masterPassword, activeMeta, {
+      includeWriteToken: storageModeRef.current === 'cloud',
+    });
+
+    const summaries = await hydrateFromRecords(key, encryptedRecords);
+
+    // Best-effort migration of any older local IndexedDB entries decryptable with the same key
+    let migratedCount = 0;
+    if (storageModeRef.current === 'cloud' && writeToken) {
+      try {
+        const localRecords = await getAllEncryptedCredentials();
+        const toUpload = [];
+        const existingIds = new Set(encryptedRecords.map((item) => item.id));
+        for (const localRec of localRecords) {
+          if (existingIds.has(localRec.id)) continue;
+          try {
+            const decrypted = await decryptCredentialRecord(key, localRec);
+            toUpload.push(localRec);
+            summaries.push(toCredentialSummary(decrypted));
+            encryptedRecordsRef.current.set(localRec.id, localRec);
+            migratedCount += 1;
+          } catch {
+            // Encrypted with a different salt/password — leave untouched
+          }
+        }
+        if (toUpload.length > 0) {
+          await upsertCloudCredentials(toUpload, writeToken);
+          summaries.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        }
+      } catch {
+        // Ignore non-fatal local migration errors
+      }
+    }
+
     cryptoKeyRef.current = key;
+    writeTokenRef.current = writeToken || null;
+    setVaultMeta(activeMeta);
     setCredentials(summaries);
     setIsUnlocked(true);
+
+    if (migratedCount > 0) {
+      showToast(`Synced ${migratedCount} existing ${migratedCount === 1 ? 'entry' : 'entries'}`);
+    }
   };
 
   const handleSaveCredential = async (data) => {
@@ -255,9 +371,17 @@ export default function App() {
       data.id
     );
 
-    await saveEncryptedCredential(encrypted);
+    if (storageModeRef.current === 'cloud') {
+      await upsertCloudCredentials([encrypted], writeTokenRef.current);
+    }
+    try {
+      await saveEncryptedCredential(encrypted);
+    } catch {
+      // Ignore local mirror errors (e.g. restricted private mode) when cloud succeeded
+    }
 
-    // Clear reveal if the edited entry was currently visible
+    encryptedRecordsRef.current.set(encrypted.id, encrypted);
+
     if (revealedState?.id === encrypted.id) {
       clearReveal();
     }
@@ -306,7 +430,19 @@ export default function App() {
       });
     }
 
-    await bulkSaveEncryptedCredentials(encryptedRecords);
+    if (storageModeRef.current === 'cloud') {
+      await upsertCloudCredentials(encryptedRecords, writeTokenRef.current);
+    }
+    try {
+      await bulkSaveEncryptedCredentials(encryptedRecords);
+    } catch {
+      // Ignore local mirror errors when cloud succeeded
+    }
+
+    for (const rec of encryptedRecords) {
+      encryptedRecordsRef.current.set(rec.id, rec);
+    }
+
     setCredentials((prev) =>
       [...newSummaries, ...prev].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
     );
@@ -317,9 +453,8 @@ export default function App() {
   const handleVerifyReveal = async (masterPassword) => {
     if (!reauthTarget || !vaultMeta) return;
 
-    // Re-verify Master Password directly against the vault's salt & verifier
     const verifiedKey = await unlockWithMasterPassword(masterPassword, vaultMeta);
-    const record = await getEncryptedCredential(reauthTarget.id);
+    const record = await getEncryptedRecordById(reauthTarget.id);
     if (!record) {
       setReauthTarget(null);
       throw new Error('Credential could not be found.');
@@ -345,7 +480,7 @@ export default function App() {
     }
 
     try {
-      const record = await getEncryptedCredential(summary.id);
+      const record = await getEncryptedRecordById(summary.id);
       if (!record) {
         showToast('Credential not found', 'error');
         return;
@@ -374,7 +509,7 @@ export default function App() {
     }
 
     try {
-      const record = await getEncryptedCredential(summary.id);
+      const record = await getEncryptedRecordById(summary.id);
       if (!record) {
         showToast('Credential not found', 'error');
         return;
@@ -389,7 +524,16 @@ export default function App() {
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
 
-    await deleteEncryptedCredential(deleteTarget.id);
+    if (storageModeRef.current === 'cloud') {
+      await deleteCloudCredential(deleteTarget.id, writeTokenRef.current);
+    }
+    try {
+      await deleteEncryptedCredential(deleteTarget.id);
+    } catch {
+      // Ignore local mirror errors when cloud succeeded
+    }
+
+    encryptedRecordsRef.current.delete(deleteTarget.id);
     if (revealedState?.id === deleteTarget.id) {
       clearReveal();
     }
@@ -426,6 +570,7 @@ export default function App() {
       {!isUnlocked ? (
         <AuthScreen
           isFirstVisit={!vaultMeta}
+          isCloudSynced={storageMode === 'cloud'}
           onCreateVault={handleCreateVault}
           onUnlockVault={handleUnlockVault}
         />
@@ -436,6 +581,7 @@ export default function App() {
           onSearchChange={setSearchQuery}
           revealedState={revealedState}
           copiedId={copiedId}
+          isCloudSynced={storageMode === 'cloud'}
           onAddClick={() => setCredentialModal({ mode: 'add', initialData: null })}
           onImportClick={() => setShowImportModal(true)}
           onLockVault={() => lockVault('manual')}

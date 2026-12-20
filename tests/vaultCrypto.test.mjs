@@ -9,6 +9,8 @@ import {
   createVaultMeta,
   decryptCredentialRecord,
   decryptPayload,
+  deriveWriteToken,
+  digestWriteToken,
   encryptCredentialRecord,
   toCredentialSummary,
   unlockWithMasterPassword,
@@ -136,4 +138,22 @@ test('URL helper sanitizes protocols and formats domain labels', () => {
   assert.equal(getSafeHref('data:text/html,evil'), null);
   assert.equal(getDomainLabel('https://www.github.com/settings'), 'github.com');
   assert.equal(getDomainLabel(''), '');
+});
+
+test('write-auth token derivation is domain-separated and verifies via SHA-256 digest', async () => {
+  const { meta, writeToken } = await createVaultMeta('CloudVaultPass!2026');
+  assert.equal(meta.version, 2);
+  assert.equal(base64ToBytes(meta.authSalt).length, SALT_BYTE_LENGTH);
+  assert.notEqual(meta.salt, meta.authSalt);
+  assert.ok(writeToken);
+  assert.equal(await digestWriteToken(writeToken), meta.writeTokenDigest);
+
+  const unlocked = await unlockWithMasterPassword('CloudVaultPass!2026', meta, {
+    includeWriteToken: true,
+  });
+  assert.equal(unlocked.writeToken, writeToken);
+  assert.equal(await digestWriteToken(unlocked.writeToken), meta.writeTokenDigest);
+
+  const wrong = await deriveWriteToken('DifferentPass!2026', meta.authSalt, meta.iterations);
+  assert.notEqual(await digestWriteToken(wrong), meta.writeTokenDigest);
 });
