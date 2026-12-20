@@ -99,7 +99,7 @@ export default function AuthScreen({ isFirstVisit, isCloudSynced = false, onCrea
             <Logo size={48} />
           </div>
           <h1 className="text-[22px] font-semibold tracking-tight text-white">
-            {isFirstVisit ? 'Create your vault' : 'Unlock Vaultify'}
+            {isFirstVisit ? 'Create your vault' : "Unlock Nick's Vault"}
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-zinc-400">
             {isFirstVisit

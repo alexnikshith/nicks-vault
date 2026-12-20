@@ -546,7 +546,7 @@ export default function App() {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3">
         <Logo size={42} />
-        <span className="text-xs text-zinc-500">Opening Vaultify…</span>
+        <span className="text-xs text-zinc-500">Opening Nick&apos;s Vault…</span>
       </div>
     );
   }

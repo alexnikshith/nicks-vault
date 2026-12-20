@@ -59,7 +59,7 @@ export default function Dashboard({
             <Logo size={34} />
             <div className="flex items-baseline gap-2.5">
               <span className="text-[15px] font-semibold tracking-tight text-white">
-                Vaultify
+                Nick&apos;s Vault
               </span>
               <span className="hidden rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 text-[11px] font-medium text-zinc-400 sm:inline-flex">
                 {credentials.length} {credentials.length === 1 ? 'item' : 'items'}
