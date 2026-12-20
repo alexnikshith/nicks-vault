@@ -6,6 +6,22 @@ A minimal, zero-knowledge personal password manager with real client-side encryp
 
 ---
 
+## Screenshots
+
+### Unlock Screen
+![Unlock Nick's Vault](docs/screenshots/unlock-screen.jpg)
+
+### Password Dashboard
+![Dashboard](docs/screenshots/dashboard.jpg)
+
+### Add Password & Bulk Import
+| Add Password | Bulk Import |
+| :---: | :---: |
+| ![Add Password](docs/screenshots/add-password.jpg) | ![Bulk Import](docs/screenshots/bulk-import.jpg) |
+
+### Quick Actions & Vault Lock
+![Quick Actions](docs/screenshots/quick-actions.png)
+
 ## Features
 
 - **Single-Vault Lock Screen** — Unlock the same encrypted vault from any browser, phone, or private window.
